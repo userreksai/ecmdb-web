@@ -162,6 +162,13 @@ export default ({ mode }: ConfigEnv): UserConfigExport => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/alert/, "/api")
         },
+        // eflow（工单流程编排）：/api/ticket/* → eflow /api/*
+        "/api/ticket": {
+          target: `http://${viteEnv.VITE_TICKET_API || "127.0.0.1:8005"}`,
+          ws: true,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/ticket/, "/api")
+        },
         "/api/task": {
           target: `http://${viteEnv.VITE_TASK_API}`,
           ws: true,

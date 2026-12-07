@@ -164,10 +164,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, computed, reactive } from "vue"
+import { ref, watch, nextTick, computed, reactive, onMounted } from "vue"
 import { usePagination } from "@/common/composables/usePagination"
 import { User, Edit, UserFilled, RefreshRight, CirclePlus, Key, Delete } from "@element-plus/icons-vue"
-import { listUsersApi, bindRoleCodesAPi, resetPasswordApi, deleteUserApi } from "@/api/user"
+import { listUsersApi, bindRoleCodesAPi, resetPasswordApi, deleteUserApi, getUserInfoApi } from "@/api/user"
 import { useUserStore } from "@/pinia/stores/user"
 import type { FormInstance, FormRules } from "element-plus"
 
@@ -222,6 +222,17 @@ const CREATE_TYPE_SYSTEM = 2
 
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.roles.includes("admin"))
+
+// 用户 store 持久化在浏览器中，登录后角色变更（如绑定 admin 角色）不会自动刷新；
+// 进入用户管理页时重新拉取当前用户的实际角色，保证管理员操作按钮按最新角色显示
+onMounted(async () => {
+  try {
+    const { data } = await getUserInfoApi()
+    if (Array.isArray(data?.role_codes)) userStore.roles = data.role_codes
+  } catch (error) {
+    console.error("刷新当前用户角色失败:", error)
+  }
+})
 
 // 操作按钮配置：重置密码仅对系统用户开放（LDAP 用户密码由 LDAP 管理），删除不能作用于自己；两者仅管理员可见
 const getOperateBtnItems = (row: user) => {

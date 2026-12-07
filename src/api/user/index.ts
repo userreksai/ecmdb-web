@@ -126,3 +126,19 @@ export function syncLdapUserApi(data: user.createOrUpdateUserReq) {
     data: data
   })
 }
+
+/** 管理员重置用户密码（仅系统用户） */
+export function resetPasswordApi(data: user.resetPasswordReq) {
+  return instance.post<boolean>({
+    url: `${API_SERVICE.CMDB}/user/password/reset`,
+    data: data
+  })
+}
+
+/** 管理员删除用户（不能删除自己） */
+export function deleteUserApi(id: number) {
+  return instance.post<number>({
+    url: `${API_SERVICE.CMDB}/user/delete`,
+    data: { id: id }
+  })
+}

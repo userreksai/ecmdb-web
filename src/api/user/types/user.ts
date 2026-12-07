@@ -87,3 +87,10 @@ export interface serachLdapUserReq {
   offset: number
   limit: number
 }
+
+/** 管理员重置用户密码 */
+export interface resetPasswordReq {
+  id: number
+  password: string
+  re_password: string
+}

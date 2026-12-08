@@ -19,6 +19,10 @@
           <span class="node-name">{{ row.node_name || "自动化任务" }}</span>
         </el-tooltip>
         <TaskCompensationBadge v-if="row.is_compensation" />
+        <el-tag v-if="row.round > 1" size="small" type="info" effect="plain">第 {{ row.round }} 轮</el-tag>
+        <el-tooltip v-if="row.codebook_version" content="创建任务时锁定的脚本版本" placement="top" :show-after="400">
+          <el-tag size="small" type="info" effect="plain">v{{ row.codebook_version }}</el-tag>
+        </el-tooltip>
       </div>
     </template>
 
@@ -40,7 +44,8 @@
 
     <template #scheduled_at="{ row }">
       <div class="schedule-time">
-        <span>{{ formatTime(row.scheduled_at) }}</span>
+        <span v-if="isGated(row)">等待前序补偿完成</span>
+        <span v-else>{{ formatTime(row.scheduled_at) }}</span>
         <small v-if="hasOriginalSchedule(row)">原计划 {{ formatTime(row.original_scheduled_at) }}</small>
       </div>
     </template>
@@ -62,10 +67,10 @@ import TaskHistoryStatusBadge from "./TaskHistoryStatusBadge.vue"
 import TaskCompensationBadge from "./TaskCompensationBadge.vue"
 import dayjs from "dayjs"
 import type { Column as DataTableColumn } from "@/ticket-kit/common/components/DataTable/types"
-import type { AutomationTask } from "@/api/ticket/task/types/task"
+import { COMPENSATION_GATE_AT, type AutomationTask } from "@/api/ticket/task/types/task"
 import { TaskHistoryAction, type TaskHistoryOperateItem } from "../types"
 import { formatAutomationTaskPhase } from "../config"
-import { canRetryTask, canTerminateTask } from "../composables/useTaskHistoryActions"
+import { canRetryTask, canSkipTask, canTerminateTask } from "../composables/useTaskHistoryActions"
 
 interface PaginationData {
   total: number
@@ -98,13 +103,15 @@ const emitOperateEvent = (row: AutomationTask, action: string) => {
 }
 
 const formatTime = (value: number) => (value ? dayjs(value).format("YYYY-MM-DD HH:mm:ss") : "-")
+const isGated = (task: AutomationTask) => task.scheduled_at >= COMPENSATION_GATE_AT
 const hasOriginalSchedule = (task: AutomationTask) =>
-  !!task.original_scheduled_at && task.original_scheduled_at !== task.scheduled_at
+  !isGated(task) && !!task.original_scheduled_at && task.original_scheduled_at !== task.scheduled_at
 
 const getOperateItems = (row: AutomationTask) =>
   props.operateItems.map((item) => {
     if (item.code === TaskHistoryAction.Retry) return { ...item, disabled: !canRetryTask(row) }
     if (item.code === TaskHistoryAction.Terminate) return { ...item, disabled: !canTerminateTask(row) }
+    if (item.code === TaskHistoryAction.Skip) return { ...item, disabled: !canSkipTask(row) }
     return item
   })
 </script>

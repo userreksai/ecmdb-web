@@ -55,6 +55,7 @@ import OperateBtn from "@@/components/OperateBtn/index.vue"
 import { codebook, type createOrUpdateCodebookReq } from "@/api/codebook/types/codebook"
 import { cloneDeep } from "lodash-es"
 import { deleteCodebookApi, listCodebookApi, createCodebookApi, updateCodebookApi } from "@/api/codebook"
+import { collectAutomationReferences } from "@/api/ticket/automation-references"
 import { ElMessage, ElMessageBox } from "element-plus"
 import InfoPage from "./modal/info.vue"
 import Code from "./modal/code.vue"
@@ -311,7 +312,30 @@ function executeDelete(row: codebook) {
   deleteCodebookApi(row.id).then(handleDeleteSuccess)
 }
 
-const handleDelete = (row: codebook) => {
+const handleDelete = async (row: codebook) => {
+  // 删除前检查是否仍被流程自动化节点引用，被引用时禁止删除
+  let refs: string[]
+  try {
+    refs = await collectAutomationReferences({ codebookId: row.id })
+  } catch {
+    ElMessage.error("查询脚本引用失败，暂不允许删除")
+    return
+  }
+  if (refs.length > 0) {
+    ElMessageBox.alert(
+      h("div", null, [
+        h("p", null, `脚本「${row.name}」仍被以下流程节点引用，请先修改流程：`),
+        h(
+          "ul",
+          { style: "margin: 8px 0 0 16px; list-style: disc" },
+          refs.map((line) => h("li", null, line))
+        )
+      ]),
+      "无法删除",
+      { type: "warning", confirmButtonText: "知道了" }
+    )
+    return
+  }
   ElMessageBox({
     title: "删除确认",
     message: buildDeleteMessage(row),

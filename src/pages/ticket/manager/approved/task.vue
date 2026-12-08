@@ -14,11 +14,13 @@
                 <div class="task-card__title-row">
                   <div class="task-card__title">{{ row.node_name || `自动化任务 #${row.id}` }}</div>
                   <TaskCompensationBadge v-if="row.is_compensation" />
+                  <el-tag v-if="row.round > 1" size="small" type="info" effect="plain">第 {{ row.round }} 轮</el-tag>
                 </div>
                 <div class="task-card__node" :title="row.node_id">
                   <span>Task #{{ row.id }}</span
                   >{{ row.node_id }}
                   <em>流程 v{{ row.process_version || "-" }}</em>
+                  <em v-if="row.codebook_version">脚本 v{{ row.codebook_version }}</em>
                 </div>
               </div>
             </div>
@@ -28,7 +30,7 @@
             <span class="phase-chip"><i />{{ formatAutomationTaskPhase(row.phase) }}</span>
             <span
               ><el-icon><Calendar /></el-icon><b>{{ hasOriginalSchedule(row) ? "触发执行" : "计划执行" }}</b
-              >{{ formatTime(row.scheduled_at) }}</span
+              >{{ isGated(row) ? "等待前序补偿完成" : formatTime(row.scheduled_at) }}</span
             >
             <span v-if="hasOriginalSchedule(row)"
               ><el-icon><Calendar /></el-icon><b>原计划</b>{{ formatTime(row.original_scheduled_at) }}</span
@@ -70,6 +72,16 @@
             >
               强制终止
             </AuthButton>
+            <AuthButton
+              :capability="TICKET_CAPABILITIES.Task.Skip"
+              size="small"
+              plain
+              type="warning"
+              :disabled="!canSkipTask(row)"
+              @click="openSkip(row)"
+            >
+              跳过
+            </AuthButton>
           </footer>
         </div>
       </article>
@@ -82,6 +94,13 @@
       :loading="terminateLoading"
       @confirm="confirmTerminate"
     />
+    <TaskTerminateDialog
+      v-model="skipDialogVisible"
+      mode="skip"
+      :task-id="taskId"
+      :loading="skipLoading"
+      @confirm="confirmSkip"
+    />
   </div>
 </template>
 
@@ -89,8 +108,8 @@
 import { ref, watch } from "vue"
 import { ElMessage } from "element-plus"
 import dayjs from "dayjs"
-import { listTasksByTicketIdApi, retryTaskApi, terminateTaskApi } from "@/api/ticket/task"
-import { AutomationTaskStatus, type AutomationTask } from "@/api/ticket/task/types/task"
+import { listTasksByTicketIdApi, retryTaskApi, skipTaskApi, terminateTaskApi } from "@/api/ticket/task"
+import { AutomationTaskStatus, COMPENSATION_GATE_AT, type AutomationTask } from "@/api/ticket/task/types/task"
 import { Calendar, Clock, Operation, WarningFilled } from "@element-plus/icons-vue"
 import AuthButton from "@/ticket-kit/common/components/Auth/AuthButton.vue"
 import { TICKET_CAPABILITIES } from "@/ticket-kit/common/auth/capability"
@@ -100,7 +119,11 @@ import { formatAutomationTaskPhase } from "@/pages/ticket/task-history/config"
 import TaskHistoryStatusBadge from "@/pages/ticket/task-history/components/TaskHistoryStatusBadge.vue"
 import TaskCompensationBadge from "@/pages/ticket/task-history/components/TaskCompensationBadge.vue"
 import { useAutomationTaskPolling } from "@/pages/ticket/task-history/composables/useAutomationTaskPolling"
-import { canRetryTask, canTerminateTask } from "@/pages/ticket/task-history/composables/useTaskHistoryActions"
+import {
+  canRetryTask,
+  canSkipTask,
+  canTerminateTask
+} from "@/pages/ticket/task-history/composables/useTaskHistoryActions"
 import type { TaskID } from "@/api/ticket/manager/types/manager"
 
 const props = defineProps<{
@@ -114,6 +137,8 @@ const retryDialogVisible = ref(false)
 const retryLoading = ref(false)
 const terminateDialogVisible = ref(false)
 const terminateLoading = ref(false)
+const skipDialogVisible = ref(false)
+const skipLoading = ref(false)
 
 const STATUS_TONE: Record<AutomationTaskStatus, string> = {
   [AutomationTaskStatus.Success]: "success",
@@ -122,7 +147,8 @@ const STATUS_TONE: Record<AutomationTaskStatus, string> = {
   [AutomationTaskStatus.Submitting]: "running",
   [AutomationTaskStatus.Waiting]: "waiting",
   [AutomationTaskStatus.Blocked]: "blocked",
-  [AutomationTaskStatus.Cancelled]: "cancelled"
+  [AutomationTaskStatus.Cancelled]: "cancelled",
+  [AutomationTaskStatus.Skipped]: "cancelled"
 }
 
 const statusTone = (status: AutomationTaskStatus) => STATUS_TONE[status] ?? "waiting"
@@ -166,6 +192,28 @@ const openTerminate = (task: AutomationTask) => {
   terminateDialogVisible.value = true
 }
 
+const openSkip = (task: AutomationTask) => {
+  if (!canSkipTask(task)) return
+  taskId.value = task.id
+  skipDialogVisible.value = true
+}
+
+const confirmSkip = async (reason: string) => {
+  const normalizedReason = reason.trim()
+  if (!normalizedReason || skipLoading.value) return
+  skipLoading.value = true
+  try {
+    await skipTaskApi(taskId.value, normalizedReason)
+    ElMessage.success("任务已跳过，流程将继续流转")
+    skipDialogVisible.value = false
+    await loadTasks()
+  } catch {
+    ElMessage.error("跳过任务失败")
+  } finally {
+    skipLoading.value = false
+  }
+}
+
 const confirmRetry = async () => {
   if (retryLoading.value) return
   retryLoading.value = true
@@ -198,8 +246,9 @@ const confirmTerminate = async (reason: string) => {
 }
 
 const formatTime = (value: number) => (value ? dayjs(value).format("YYYY-MM-DD HH:mm:ss") : "-")
+const isGated = (task: AutomationTask) => task.scheduled_at >= COMPENSATION_GATE_AT
 const hasOriginalSchedule = (task: AutomationTask) =>
-  !!task.original_scheduled_at && task.original_scheduled_at !== task.scheduled_at
+  !isGated(task) && !!task.original_scheduled_at && task.original_scheduled_at !== task.scheduled_at
 watch(
   () => props.ticketId,
   () => loadTasks(),

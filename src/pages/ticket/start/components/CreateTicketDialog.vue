@@ -86,6 +86,13 @@ const rule = ref<FormRule[]>([])
 const options = ref<Options>({})
 const data = ref<any>({})
 
+// 每次打开提单弹窗生成一个幂等键：弹窗内重复提交（双击、超时后重试）复用同一个键，后端只会创建一张工单
+const newIdempotencyKey = () =>
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`
+const idempotencyKey = ref("")
+
 const reset = () => {
   rule.value = []
   options.value = {}
@@ -98,6 +105,7 @@ watch(
   async (newVal) => {
     if (newVal) {
       document.body.style.overflow = "hidden"
+      idempotencyKey.value = newIdempotencyKey()
       if (props.templateId) {
         await fetchTemplateDetail(props.templateId)
       }
@@ -167,7 +175,8 @@ const handleSubmit = async () => {
     const formData: SubmitTicketReq = {
       data: data.value,
       template_id: currentTemplate.value.id,
-      workflow_id: currentTemplate.value.workflow_id
+      workflow_id: currentTemplate.value.workflow_id,
+      idempotency_key: idempotencyKey.value
     }
 
     await submitTicketApi(formData)

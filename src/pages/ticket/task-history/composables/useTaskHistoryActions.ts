@@ -1,6 +1,6 @@
 import { ref } from "vue"
 import { ElMessage } from "element-plus"
-import { retryTaskApi, terminateTaskApi } from "@/api/ticket/task"
+import { retryTaskApi, skipTaskApi, terminateTaskApi } from "@/api/ticket/task"
 import { AutomationTaskStatus, type AutomationTask, type TaskID } from "@/api/ticket/task/types/task"
 import { TICKET_CAPABILITIES } from "@/ticket-kit/common/auth/capability"
 import { TaskHistoryAction, type TaskHistoryOperateItem } from "../types"
@@ -19,6 +19,13 @@ export const taskHistoryOperateItems: TaskHistoryOperateItem[] = [
     icon: "Refresh",
     type: "warning",
     capability: TICKET_CAPABILITIES.Task.Retry
+  },
+  {
+    name: "跳过",
+    code: TaskHistoryAction.Skip,
+    icon: "Right",
+    type: "warning",
+    capability: TICKET_CAPABILITIES.Task.Skip
   },
   {
     name: "强制终止",
@@ -42,6 +49,9 @@ const terminableStatuses: ReadonlySet<AutomationTaskStatus> = new Set([
 ])
 
 export const canRetryTask = (task: Pick<AutomationTask, "status">) => retryableStatuses.has(task.status)
+// 跳过与重试的适用状态一致（失败/阻塞/已取消），补偿任务不推进流程，不允许跳过
+export const canSkipTask = (task: Pick<AutomationTask, "status" | "is_compensation">) =>
+  !task.is_compensation && retryableStatuses.has(task.status)
 export const canTerminateTask = (task: Pick<AutomationTask, "status" | "is_compensation">) =>
   !task.is_compensation && terminableStatuses.has(task.status)
 
@@ -52,12 +62,15 @@ export const useTaskHistoryActions = (options: { refresh: () => void | Promise<v
   const retryLoading = ref(false)
   const terminateDialogVisible = ref(false)
   const terminateLoading = ref(false)
+  const skipDialogVisible = ref(false)
+  const skipLoading = ref(false)
 
   const handleOperateEvent = (task: AutomationTask, code: string) => {
     taskId.value = task.id
     if (code === TaskHistoryAction.Attempts) attemptDialogVisible.value = true
     if (code === TaskHistoryAction.Retry && canRetryTask(task)) retryDialogVisible.value = true
     if (code === TaskHistoryAction.Terminate && canTerminateTask(task)) terminateDialogVisible.value = true
+    if (code === TaskHistoryAction.Skip && canSkipTask(task)) skipDialogVisible.value = true
   }
 
   const handleRetryConfirm = async () => {
@@ -90,6 +103,22 @@ export const useTaskHistoryActions = (options: { refresh: () => void | Promise<v
     }
   }
 
+  const handleSkipConfirm = async (reason: string) => {
+    const normalizedReason = reason.trim()
+    if (!normalizedReason || skipLoading.value) return
+    skipLoading.value = true
+    try {
+      await skipTaskApi(taskId.value, normalizedReason)
+      ElMessage.success("任务已跳过，流程将继续流转")
+      skipDialogVisible.value = false
+      await options.refresh()
+    } catch {
+      ElMessage.error("跳过任务失败")
+    } finally {
+      skipLoading.value = false
+    }
+  }
+
   return {
     taskId,
     attemptDialogVisible,
@@ -97,8 +126,11 @@ export const useTaskHistoryActions = (options: { refresh: () => void | Promise<v
     retryLoading,
     terminateDialogVisible,
     terminateLoading,
+    skipDialogVisible,
+    skipLoading,
     handleOperateEvent,
     handleRetryConfirm,
-    handleTerminateConfirm
+    handleTerminateConfirm,
+    handleSkipConfirm
   }
 }

@@ -18,7 +18,8 @@ export enum AutomationTaskStatus {
   Waiting = 4,
   Blocked = 5,
   Submitting = 6,
-  Cancelled = 7
+  Cancelled = 7,
+  Skipped = 8
 }
 
 export enum AutomationAttemptStatus {
@@ -37,8 +38,12 @@ export enum AutomationTaskPhase {
   Failed = "FAILED",
   Blocked = "BLOCKED",
   Retrying = "RETRYING",
-  Cancelled = "CANCELLED"
+  Cancelled = "CANCELLED",
+  Skipped = "SKIPPED"
 }
+
+/** 补偿任务排队闸门：scheduled_at 不小于该值表示正在等待前一个补偿完成（与后端 CompensationGateAt 一致） */
+export const COMPENSATION_GATE_AT = 253402300799000
 
 export interface AutomationTask {
   id: TaskID
@@ -47,6 +52,12 @@ export interface AutomationTask {
   node_id: string
   node_name: string
   process_version: number
+  /** 第几轮执行（流程回退后再次到达同一节点会生成新一轮任务） */
+  round: number
+  /** 创建任务时锁定的脚本版本 */
+  codebook_version: number
+  /** 执行结果：success / failure / skipped，网关条件可通过 <output_key>.outcome 引用 */
+  outcome: string
   status: AutomationTaskStatus
   phase: AutomationTaskPhase
   scheduled_at: number
@@ -68,6 +79,7 @@ export interface AutomationAttempt {
   request_id: string
   default_runner_id: number
   runner_id: number
+  codebook_version: number
   route_rule_id: number
   execution_id: number
   status: AutomationAttemptStatus

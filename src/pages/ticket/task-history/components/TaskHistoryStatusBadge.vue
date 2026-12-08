@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue"
-import { AutomationTaskPhase, AutomationTaskStatus } from "@/api/ticket/task/types/task"
+import { AutomationTaskPhase, AutomationTaskStatus, COMPENSATION_GATE_AT } from "@/api/ticket/task/types/task"
 import { getTaskStatus } from "../config"
 
 const props = defineProps<{
@@ -19,6 +19,14 @@ const props = defineProps<{
 }>()
 
 const statusMeta = computed(() => {
+  // 补偿任务按逆序逐个执行，排在后面的补偿在前一个完成前处于闸门状态
+  if (
+    props.status === AutomationTaskStatus.Waiting &&
+    !!props.scheduledAt &&
+    props.scheduledAt >= COMPENSATION_GATE_AT
+  ) {
+    return { text: "排队中", tone: "neutral" }
+  }
   const isScheduled =
     props.status === AutomationTaskStatus.Waiting &&
     props.phase === AutomationTaskPhase.Ready &&

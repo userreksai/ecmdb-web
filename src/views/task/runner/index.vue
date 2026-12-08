@@ -76,6 +76,7 @@ import { Edit, Delete, Setting } from "@element-plus/icons-vue"
 import { usePagination } from "@/common/composables/usePagination"
 import { runner, Kind } from "@/api/runner/types/runner"
 import { deleteRunnerApi, listRunnerApi } from "@/api/runner"
+import { collectAutomationReferences } from "@/api/ticket/automation-references"
 import Form from "./form.vue"
 import { ElMessage, ElMessageBox } from "element-plus"
 import ManagerHeader from "@/common/components/ManagerHeader/index.vue"
@@ -162,7 +163,30 @@ const handlerCreateOrUpdagte = () => {
   runnerApiRef.value?.submitForm()
 }
 
-const handleDelete = (row: runner) => {
+const handleDelete = async (row: runner) => {
+  // 删除前检查是否仍被流程节点或自动派发规则引用，被引用时禁止删除
+  let refs: string[]
+  try {
+    refs = await collectAutomationReferences({ runnerId: row.id })
+  } catch {
+    ElMessage.error("查询执行单元引用失败，暂不允许删除")
+    return
+  }
+  if (refs.length > 0) {
+    ElMessageBox.alert(
+      h("div", null, [
+        h("p", null, `执行单元「${row.name}」仍被以下配置引用，请先修改或删除这些引用：`),
+        h(
+          "ul",
+          { style: "margin: 8px 0 0 16px; list-style: disc" },
+          refs.map((line) => h("li", null, line))
+        )
+      ]),
+      "无法删除",
+      { type: "warning", confirmButtonText: "知道了" }
+    )
+    return
+  }
   ElMessageBox({
     title: "删除确认",
     message: h("p", null, [

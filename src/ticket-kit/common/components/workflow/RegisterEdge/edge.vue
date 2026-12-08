@@ -22,7 +22,13 @@
       <template #icon>
         <el-icon><MagicStick /></el-icon>
       </template>
-      <el-form-item label="关系表达式" prop="expression" class="form-item">
+      <el-form-item label="默认分支" class="form-item">
+        <el-switch v-model="propertyForm.is_default" @change="onDefaultChange" />
+        <div class="field-hint">
+          同一节点出发的其它连线条件都不满足时走这条，每个节点最多一条默认分支；默认分支无需表达式
+        </div>
+      </el-form-item>
+      <el-form-item v-if="!propertyForm.is_default" label="关系表达式" prop="expression" class="form-item">
         <div class="expression-input-wrapper">
           <el-input
             v-model="propertyForm.expression"
@@ -110,9 +116,7 @@ const props = defineProps({
   engineType: { type: String, default: "flowx" }
 })
 
-const isEasyFlow = computed(
-  () => props.engineType === "easyflow" || props.flowDetail?.engine_type === "easyflow"
-)
+const isEasyFlow = computed(() => props.engineType === "easyflow" || props.flowDetail?.engine_type === "easyflow")
 
 const emits = defineEmits(["closed"])
 
@@ -133,8 +137,14 @@ const handleExpressionClose = (done?: () => void) => {
 const propertyForm = ref({
   expression: "",
   is_pass: false,
+  is_default: false,
   name: ""
 })
+
+// 设为默认分支时清空表达式：默认分支只在其它条件都不命中时生效，带条件会造成语义混淆
+const onDefaultChange = (val: string | number | boolean) => {
+  if (val) propertyForm.value.expression = ""
+}
 
 //更新节点属性
 const setProperties = () => {
@@ -148,7 +158,8 @@ const setProperties = () => {
 
   props.lf?.setProperties(props.nodeData?.id, {
     name: propertyForm.value.name,
-    expression: cleanExpression,
+    expression: propertyForm.value.is_default ? "" : cleanExpression,
+    is_default: propertyForm.value.is_default,
     frontend_status: "1" //0配置错误，1配置正常
   })
 }
@@ -198,6 +209,7 @@ onMounted(() => {
   propertyForm.value.name = props.nodeData?.properties.name ? props.nodeData?.properties.name : ""
   propertyForm.value.is_pass = props.nodeData?.properties.is_pass ? props.nodeData.properties.is_pass : false
   propertyForm.value.expression = props.nodeData?.properties.expression ? props.nodeData.properties.expression : ""
+  propertyForm.value.is_default = props.nodeData?.properties.is_default === true
 })
 
 defineExpose({
@@ -209,6 +221,14 @@ defineExpose({
   padding: 4px 12px;
   background: transparent;
   min-height: 100%;
+}
+
+.field-hint {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+  margin-top: 4px;
+  width: 100%;
 }
 
 // ── 通用控件 ────────────────────────────────────────────────────────────

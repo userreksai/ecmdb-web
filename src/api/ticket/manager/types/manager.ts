@@ -6,6 +6,8 @@ export interface SubmitTicketReq {
   template_id: number
   workflow_id: number
   data: object
+  /** 幂等键（≤64 字符）：同一次提单的重复点击、网络重试只会创建一张工单 */
+  idempotency_key?: string
 }
 
 export interface TransferTicketReq {

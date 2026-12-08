@@ -523,6 +523,8 @@ export const TICKET_CAPABILITIES = {
     Retry: "ticket:task:retry",
     /** 强制终止任务 */
     Terminate: "ticket:task:terminate",
+    /** 跳过任务（失败后人工放行继续流转） */
+    Skip: "ticket:task:skip",
     /** 任务日志 */
     Logs: "ticket:task:logs"
   },

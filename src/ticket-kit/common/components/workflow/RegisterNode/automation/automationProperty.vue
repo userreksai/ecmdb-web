@@ -79,19 +79,55 @@
       </el-form-item>
 
       <el-form-item label="任务执行超时" prop="max_execution_seconds" class="form-item last-form-item">
-        <TimeoutEditor
-          v-model="propertyForm.max_execution_seconds"
+        <TimeoutEditor v-model="propertyForm.max_execution_seconds" :disabled="flowDetail.status == '2'" />
+      </el-form-item>
+    </FormSection>
+
+    <!-- 输出与失败处理 -->
+    <FormSection
+      title="输出与失败处理"
+      tooltip="脚本结果写入流程变量供网关判断；失败后的重试与流转策略"
+      theme-color="purple"
+    >
+      <template #icon>
+        <el-icon><Operation /></el-icon>
+      </template>
+      <el-form-item label="输出变量名" prop="output_key" class="form-item">
+        <el-input
+          v-model="propertyForm.output_key"
+          clearable
+          :placeholder="`默认 ${defaultOutputKey}`"
+          class="modern-input"
           :disabled="flowDetail.status == '2'"
         />
+        <div class="field-hint">
+          脚本结果写入流程变量 <code>{{ effectiveOutputKey }}</code
+          >，网关条件可写 <code>{{ effectiveOutputKey }}.outcome == "failure"</code> 或
+          <code>{{ effectiveOutputKey }}.字段名</code>； 后续自动化节点的脚本入参也会带上该对象
+        </div>
+      </el-form-item>
+      <el-form-item label="失败自动重试次数" prop="retry_max" class="form-item">
+        <el-input-number
+          v-model="propertyForm.retry_max"
+          :min="0"
+          :max="5"
+          :step="1"
+          step-strictly
+          controls-position="right"
+          :disabled="flowDetail.status == '2'"
+        />
+        <div class="field-hint">默认 0：部署类脚本通常不可重复执行，确认脚本幂等后再开启</div>
+      </el-form-item>
+      <el-form-item label="重试用尽后" prop="on_failure" class="form-item last-form-item">
+        <el-radio-group v-model="propertyForm.on_failure" :disabled="flowDetail.status == '2'">
+          <el-radio value="stop">停在本节点，通知发起人人工处理</el-radio>
+          <el-radio value="continue">忽略失败继续流转（outcome = failure）</el-radio>
+        </el-radio-group>
       </el-form-item>
     </FormSection>
 
     <!-- 执行时间（核心调度能力） -->
-    <FormSection
-      title="执行时间"
-      tooltip="设置节点到达后的单次执行时间与调度策略"
-      theme-color="orange"
-    >
+    <FormSection title="执行时间" tooltip="设置节点到达后的单次执行时间与调度策略" theme-color="orange">
       <template #icon>
         <el-icon><Timer /></el-icon>
       </template>
@@ -103,17 +139,13 @@
           :disabled="flowDetail.status == '2'"
         />
       </template>
-      <ScheduleEditor
-        ref="scheduleEditorRef"
-        v-model="propertyForm.schedule"
-        :disabled="flowDetail.status == '2'"
-      />
+      <ScheduleEditor ref="scheduleEditorRef" v-model="propertyForm.schedule" :disabled="flowDetail.status == '2'" />
     </FormSection>
 
     <!-- 撤回补偿 -->
     <FormSection
       title="撤回补偿"
-      tooltip="当前节点执行成功后，流程撤回时立即执行所选补偿节点"
+      tooltip="当前节点执行成功后，流程撤回时执行所选补偿节点"
       theme-color="slate"
       class="compensation-section"
       :class="{ 'is-enabled': compensationEnabled }"
@@ -147,15 +179,17 @@
             <el-option v-for="item in compensationNodeOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="compensationEnabled" class="form-item last-form-item">
+          <el-checkbox v-model="propertyForm.compensate_failed" :disabled="flowDetail.status == '2'">
+            本节点执行失败时也执行补偿（脚本可能已执行一半）
+          </el-checkbox>
+          <div class="field-hint">多个补偿按"后执行的先回滚"顺序逐个执行，前一个成功后才执行下一个</div>
+        </el-form-item>
       </transition>
     </FormSection>
 
     <!-- 状态通知 -->
-    <FormSection
-      title="状态通知"
-      tooltip="执行完成后发送即时通知给相关人员"
-      theme-color="green"
-    >
+    <FormSection title="状态通知" tooltip="执行完成后发送即时通知给相关人员" theme-color="green">
       <template #icon>
         <el-icon><Bell /></el-icon>
       </template>
@@ -203,7 +237,7 @@ import { listRunnerByCodebookIdApi } from "@/ticket-kit/api/task/runner"
 import type { runner } from "@/ticket-kit/api/task/runner/types/runner"
 import { getProgramKindLabel } from "@/ticket-kit/api/task/program"
 import { FormInstance, FormRules } from "element-plus"
-import { Bell, Check, Document, QuestionFilled, RefreshLeft, Setting, Timer } from "@element-plus/icons-vue"
+import { Bell, Check, Document, Operation, RefreshLeft, Setting, Timer } from "@element-plus/icons-vue"
 import { computed, ref, onMounted, reactive, watch } from "vue"
 import { cloneDeep } from "lodash-es"
 import { FormSection } from "../../PropertySetting"
@@ -228,6 +262,10 @@ interface AutomationPropertyForm {
   schedule: ScheduleConfig
   notify_method: number[]
   compensation_node_id: string
+  output_key: string
+  retry_max: number
+  on_failure: "stop" | "continue"
+  compensate_failed: boolean
 }
 
 // ── 属性与事件定义 ──────────────────────────────────────────────────────────
@@ -255,7 +293,11 @@ const DEFAULT_FORM_DATA: AutomationPropertyForm = {
   is_notify: false,
   schedule: createImmediateSchedule() as ScheduleConfig,
   notify_method: [],
-  compensation_node_id: ""
+  compensation_node_id: "",
+  output_key: "",
+  retry_max: 0,
+  on_failure: "stop",
+  compensate_failed: false
 }
 
 const propertyForm = reactive<AutomationPropertyForm>(cloneDeep(DEFAULT_FORM_DATA))
@@ -267,11 +309,19 @@ const activeScheduleDraft = ref<ScheduleConfig>(createFixedDelaySchedule())
 const compensationNodeOptions = ref<CompensationNodeOption[]>([])
 const compensationEnabled = ref(false)
 
+// 与后端 ResolveOutputKey 一致：未配置时使用节点 ID，非法字符替换为下划线
+const defaultOutputKey = computed(() => {
+  const id = String(props.nodeData?.id || "")
+  const key = id.replace(/[^A-Za-z0-9_]/g, "_")
+  return /^[0-9]/.test(key) ? `_${key}` : key
+})
+const effectiveOutputKey = computed(() => propertyForm.output_key.trim() || defaultOutputKey.value)
+
 const runnerPlaceholder = computed(() => {
   if (!propertyForm.codebook_id) return "请先选择脚本文件"
   if (runnersLoading.value) return "正在加载执行单元..."
   if (runners.value.length === 0) return "当前脚本暂无可用执行单元"
-  return "请选择默认执行单元（可选）"
+  return "请选择默认执行单元（动态路由未命中时使用）"
 })
 
 watch(
@@ -345,7 +395,20 @@ const setProperties = () => {
     is_notify: propertyForm.is_notify,
     schedule: cloneDeep(propertyForm.schedule),
     notify_method: propertyForm.notify_method,
-    compensation_node_id: propertyForm.compensation_node_id
+    compensation_node_id: propertyForm.compensation_node_id,
+    output_key: propertyForm.output_key.trim(),
+    retry_max: propertyForm.retry_max,
+    on_failure: propertyForm.on_failure,
+    compensate_failed: compensationEnabled.value && propertyForm.compensate_failed
+  })
+  const optionalKeys: [string, unknown][] = [
+    ["output_key", propertyForm.output_key.trim()],
+    ["retry_max", propertyForm.retry_max],
+    ["on_failure", propertyForm.on_failure === "continue"],
+    ["compensate_failed", compensationEnabled.value && propertyForm.compensate_failed]
+  ]
+  optionalKeys.forEach(([key, value]) => {
+    if (!value) props.lf?.deleteProperty?.(props.nodeData?.id, key)
   })
   if (!propertyForm.runner_id) {
     props.lf?.deleteProperty?.(props.nodeData?.id, "runner_id")
@@ -395,6 +458,23 @@ const toggleNotifyMethod = (val: number) => {
 
 const formRules: FormRules = {
   codebook_id: [{ required: true, type: "number", min: 1, message: "请选择脚本文件", trigger: "change" }],
+  runner_id: [{ required: true, type: "number", min: 1, message: "请选择默认执行单元", trigger: "change" }],
+  output_key: [
+    {
+      pattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
+      message: "只能包含字母、数字、下划线且不能以数字开头",
+      trigger: "blur"
+    },
+    {
+      validator: (_rule, value, callback) => {
+        if (["ticket_id", "process_inst_id", "user_info"].includes(String(value || "").trim())) {
+          return callback(new Error("不能与系统变量同名"))
+        }
+        callback()
+      },
+      trigger: "blur"
+    }
+  ],
   name: [
     { required: true, message: "名称不能为空" },
     { max: 50, message: "最大50字符" },
@@ -441,6 +521,11 @@ onMounted(async () => {
 
   propertyForm.compensation_node_id = String(props.nodeData?.properties.compensation_node_id || "")
   compensationEnabled.value = !!propertyForm.compensation_node_id
+  propertyForm.output_key = String(props.nodeData?.properties.output_key || "")
+  const retryMax = Number(props.nodeData?.properties.retry_max)
+  propertyForm.retry_max = retryMax > 0 ? Math.min(retryMax, 5) : 0
+  propertyForm.on_failure = props.nodeData?.properties.on_failure === "continue" ? "continue" : "stop"
+  propertyForm.compensate_failed = !!props.nodeData?.properties.compensate_failed
   refreshCompensationNodeOptions()
 
   await loadRunners()
@@ -466,6 +551,19 @@ defineExpose({
   min-height: 100%;
 }
 
+.field-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+
+  code {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: #f1f5f9;
+  }
+}
+
 .form-item {
   margin-bottom: 14px;
 
@@ -476,7 +574,6 @@ defineExpose({
     margin-bottom: 6px;
   }
 }
-
 
 .last-form-item {
   margin-bottom: 0 !important;
@@ -713,7 +810,6 @@ defineExpose({
     text-overflow: ellipsis;
   }
 }
-
 
 // ── 动画 ────────────────────────────────────────────────────────────
 .expand-enter-active,

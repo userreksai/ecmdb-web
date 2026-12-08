@@ -31,6 +31,14 @@
       :loading="terminateLoading"
       @confirm="handleTerminateConfirm"
     />
+
+    <TaskTerminateDialog
+      v-model="skipDialogVisible"
+      mode="skip"
+      :task-id="taskId"
+      :loading="skipLoading"
+      @confirm="handleSkipConfirm"
+    />
   </ProGovernanceLayout>
 </template>
 
@@ -53,8 +61,11 @@ const {
   retryLoading,
   terminateDialogVisible,
   terminateLoading,
+  skipDialogVisible,
+  skipLoading,
   handleOperateEvent,
   handleRetryConfirm,
-  handleTerminateConfirm
+  handleTerminateConfirm,
+  handleSkipConfirm
 } = useTaskHistoryActions({ refresh: fetchTasksData })
 </script>

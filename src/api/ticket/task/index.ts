@@ -17,6 +17,11 @@ export function retryTaskApi(id: TaskID) {
   return instance.post<void>({ url: `${TASK_API}/retry`, data: { id } })
 }
 
+/** 人工跳过失败/阻塞/已取消的自动化任务，流程按 outcome=skipped 继续流转 */
+export function skipTaskApi(id: TaskID, reason: string) {
+  return instance.post<void>({ url: `${TASK_API}/skip`, data: { id, reason } })
+}
+
 export function terminateTaskApi(id: TaskID, reason: string) {
   return instance.post<void>({ url: `${TASK_API}/terminate`, data: { id, reason } })
 }

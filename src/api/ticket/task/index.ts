@@ -36,3 +36,16 @@ export function getTaskAttemptLogsApi(attemptId: number, minId = 0, limit = 1000
     data: { attempt_id: attemptId, min_id: minId, limit }
   })
 }
+
+/** 脚本试运行：在执行单元上用测试入参真实执行一次脚本（不关联工单） */
+export function dryRunCodebookApi(data: task.DryRunReq) {
+  return instance.post<task.DryRunResp>({ url: `${TASK_API}/dry_run`, data })
+}
+
+/** 查询试运行状态、输出与增量日志 */
+export function getDryRunResultApi(executionId: number, minId = 0) {
+  return instance.post<task.DryRunResultResp>({
+    url: `${TASK_API}/dry_run/result`,
+    data: { execution_id: executionId, min_id: minId }
+  })
+}

@@ -92,6 +92,30 @@
       <template #icon>
         <el-icon><Operation /></el-icon>
       </template>
+      <el-form-item label="传给脚本的字段" class="form-item">
+        <el-select
+          v-model="propertyForm.input_fields"
+          multiple
+          filterable
+          allow-create
+          default-first-option
+          clearable
+          :reserve-keyword="false"
+          placeholder="不选则传入全部表单字段"
+          class="modern-input"
+          :loading="inputFieldsLoading"
+          :disabled="flowDetail.status == '2'"
+        >
+          <el-option v-for="item in inputFieldOptions" :key="item.field" :label="item.title" :value="item.field">
+            <span>{{ item.title }}</span>
+            <span class="option-code">{{ item.field }}</span>
+          </el-option>
+        </el-select>
+        <div class="field-hint">
+          只把选中的工单字段传给脚本（最小权限）；也可输入上游节点的输出变量名。ticket_id、process_inst_id、user_info
+          始终传入
+        </div>
+      </el-form-item>
       <el-form-item label="输出变量名" prop="output_key" class="form-item">
         <el-input
           v-model="propertyForm.output_key"
@@ -252,6 +276,14 @@ import {
   type ScheduleConfig
 } from "./schedule"
 import { getCompensationNodeOptions, type CompensationNodeOption } from "./compensation"
+import {
+  extractTemplateInputFields,
+  mergeInputFieldOptions,
+  type DeclaredInput,
+  type InputFieldOption
+} from "./inputFields"
+import { detailCodebookApi } from "@/ticket-kit/api/task/codebook"
+import { getTemplateByWorkflowIdApi } from "@/api/ticket/template"
 
 interface AutomationPropertyForm {
   name: string
@@ -266,6 +298,7 @@ interface AutomationPropertyForm {
   retry_max: number
   on_failure: "stop" | "continue"
   compensate_failed: boolean
+  input_fields: string[]
 }
 
 // ── 属性与事件定义 ──────────────────────────────────────────────────────────
@@ -297,7 +330,8 @@ const DEFAULT_FORM_DATA: AutomationPropertyForm = {
   output_key: "",
   retry_max: 0,
   on_failure: "stop",
-  compensate_failed: false
+  compensate_failed: false,
+  input_fields: []
 }
 
 const propertyForm = reactive<AutomationPropertyForm>(cloneDeep(DEFAULT_FORM_DATA))
@@ -399,13 +433,15 @@ const setProperties = () => {
     output_key: propertyForm.output_key.trim(),
     retry_max: propertyForm.retry_max,
     on_failure: propertyForm.on_failure,
-    compensate_failed: compensationEnabled.value && propertyForm.compensate_failed
+    compensate_failed: compensationEnabled.value && propertyForm.compensate_failed,
+    input_fields: [...propertyForm.input_fields]
   })
   const optionalKeys: [string, unknown][] = [
     ["output_key", propertyForm.output_key.trim()],
     ["retry_max", propertyForm.retry_max],
     ["on_failure", propertyForm.on_failure === "continue"],
-    ["compensate_failed", compensationEnabled.value && propertyForm.compensate_failed]
+    ["compensate_failed", compensationEnabled.value && propertyForm.compensate_failed],
+    ["input_fields", propertyForm.input_fields.length > 0]
   ]
   optionalKeys.forEach(([key, value]) => {
     if (!value) props.lf?.deleteProperty?.(props.nodeData?.id, key)
@@ -505,6 +541,39 @@ const formRules: FormRules = {
 }
 
 // ── 生命周期 ────────────────────────────────────────────────────────────
+// 脚本入参字段：从流程绑定的模板表单中加载可选字段；未绑定模板时仍可手动输入字段名
+const templateFieldOptions = ref<InputFieldOption[]>([])
+const declaredInputs = ref<DeclaredInput[]>([])
+const inputFieldOptions = computed(() => mergeInputFieldOptions(declaredInputs.value, templateFieldOptions.value))
+// 所选脚本在脚本库中声明的入参，作为首选候选
+watch(
+  () => propertyForm.codebook_id,
+  async (id) => {
+    declaredInputs.value = []
+    if (!id) return
+    try {
+      const { data } = await detailCodebookApi(id)
+      declaredInputs.value = data?.inputs || []
+    } catch {
+      declaredInputs.value = []
+    }
+  },
+  { immediate: true }
+)
+const inputFieldsLoading = ref(false)
+const loadInputFieldOptions = async () => {
+  if (props.id === undefined) return
+  inputFieldsLoading.value = true
+  try {
+    const { data } = await getTemplateByWorkflowIdApi(props.id)
+    templateFieldOptions.value = extractTemplateInputFields(data?.templates || [])
+  } catch {
+    templateFieldOptions.value = []
+  } finally {
+    inputFieldsLoading.value = false
+  }
+}
+
 onMounted(async () => {
   propertyForm.name = props.nodeData?.properties.name || "自动化-"
   propertyForm.codebook_id = Number(props.nodeData?.properties.codebook_id) || 0
@@ -526,6 +595,9 @@ onMounted(async () => {
   propertyForm.retry_max = retryMax > 0 ? Math.min(retryMax, 5) : 0
   propertyForm.on_failure = props.nodeData?.properties.on_failure === "continue" ? "continue" : "stop"
   propertyForm.compensate_failed = !!props.nodeData?.properties.compensate_failed
+  const inputFields = props.nodeData?.properties.input_fields
+  propertyForm.input_fields = Array.isArray(inputFields) ? inputFields.map(String) : []
+  loadInputFieldOptions()
   refreshCompensationNodeOptions()
 
   await loadRunners()
@@ -549,6 +621,13 @@ defineExpose({
   padding: 4px 12px;
   background: transparent;
   min-height: 100%;
+}
+
+.option-code {
+  float: right;
+  margin-left: 12px;
+  color: #94a3b8;
+  font-size: 12px;
 }
 
 .field-hint {

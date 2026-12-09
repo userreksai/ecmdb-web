@@ -39,7 +39,9 @@
       </div>
       <div class="immediate-info">
         <span class="immediate-title">即时触发执行</span>
-        <span class="immediate-desc">流程流转至当前节点时立即启动自动化任务，无需等待延迟。如需等待指定时长，请开启右上角开关。</span>
+        <span class="immediate-desc"
+          >流程流转至当前节点时立即启动自动化任务，无需等待延迟。如需等待指定时长，请开启右上角开关。</span
+        >
       </div>
     </div>
   </div>

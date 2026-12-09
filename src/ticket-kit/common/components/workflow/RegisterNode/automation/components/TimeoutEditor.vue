@@ -20,12 +20,7 @@
       popper-class="timeout-unit-dropdown-popper"
       @command="handleUnitCommand"
     >
-      <button
-        type="button"
-        class="unit-trigger-btn"
-        :class="{ 'is-disabled': disabled }"
-        :disabled="disabled"
-      >
+      <button type="button" class="unit-trigger-btn" :class="{ 'is-disabled': disabled }" :disabled="disabled">
         <el-icon class="unit-icon"><Timer /></el-icon>
         <span class="unit-label">{{ currentUnitLabel }}</span>
         <el-icon class="unit-arrow"><ArrowDown /></el-icon>
@@ -236,7 +231,9 @@ const handleUnitCommand = (cmd: string | number | object) => {
         font-size: 11px;
         color: #94a3b8;
         flex-shrink: 0;
-        transition: transform 0.2s ease, color 0.2s ease;
+        transition:
+          transform 0.2s ease,
+          color 0.2s ease;
       }
 
       &:hover:not(.is-disabled) {

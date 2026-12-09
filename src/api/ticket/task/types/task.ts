@@ -111,3 +111,24 @@ export interface LogsResp {
   logs: ExecutionLog[]
   max_id: number
 }
+
+export interface DryRunReq {
+  codebook_id: number
+  runner_id: number
+  args: Record<string, unknown>
+  max_execution_seconds?: number
+}
+
+export interface DryRunResp {
+  request_id: string
+  execution_id: number
+  codebook_version: number
+}
+
+export interface DryRunResultResp {
+  status: string
+  finished: boolean
+  output: string
+  logs: ExecutionLog[]
+  max_id: number
+}

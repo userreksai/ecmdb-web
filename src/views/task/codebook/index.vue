@@ -9,6 +9,27 @@
       @refresh="listCodebooksData"
     />
 
+    <!-- 筛选 -->
+    <div class="filter-bar">
+      <el-input
+        v-model="filters.keyword"
+        placeholder="搜索名称 / 唯一标识"
+        clearable
+        class="filter-keyword"
+        @keyup.enter="handleSearch"
+        @clear="handleSearch"
+      />
+      <el-input
+        v-model="filters.tag"
+        placeholder="按标签筛选"
+        clearable
+        class="filter-tag"
+        @keyup.enter="handleSearch"
+        @clear="handleSearch"
+      />
+      <el-button type="primary" @click="handleSearch">查询</el-button>
+    </div>
+
     <!-- 主内容区域 -->
     <DataTable
       :data="codebooksData"
@@ -24,6 +45,15 @@
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
     >
+      <template #tags="{ row }">
+        <el-tag v-for="tag in row.tags || []" :key="tag" size="small" class="tag-item" @click="filterByTag(tag)">
+          {{ tag }}
+        </el-tag>
+        <span v-if="!row.tags?.length" class="muted">-</span>
+      </template>
+      <template #version="{ row }">
+        <span>v{{ row.version || 1 }}</span>
+      </template>
       <!-- 操作列插槽 -->
       <template #actions="{ row }">
         <OperateBtn :items="operateBtnItems" @routeEvent="handleOperateEvent" :operateItem="row" :maxLength="2" />
@@ -43,12 +73,14 @@
     </el-card>
     <!-- 运行器管理抽屉 -->
     <RunnerDrawer ref="runnerDrawerRef" />
+    <!-- 试运行 -->
+    <DryRunDialog ref="dryRunRef" />
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { h, ref, watch, computed, nextTick, markRaw } from "vue"
-import { Document, Edit, Delete, Setting } from "@element-plus/icons-vue"
+import { h, ref, reactive, watch, computed, nextTick, markRaw } from "vue"
+import { Document, Edit, Delete, Setting, VideoPlay, List } from "@element-plus/icons-vue"
 import { usePagination } from "@/common/composables/usePagination"
 import WizardContainer from "@@/components/WizardContainer/index.vue"
 import OperateBtn from "@@/components/OperateBtn/index.vue"
@@ -63,6 +95,8 @@ import ManagerHeader from "@/common/components/ManagerHeader/index.vue"
 import DataTable from "@/common/components/DataTable/index.vue"
 import PageContainer from "@/common/components/PageContainer/index.vue"
 import RunnerDrawer from "./components/RunnerDrawer.vue"
+import DryRunDialog from "./components/DryRunDialog.vue"
+import ParamsPage from "./modal/params.vue"
 const { paginationData, handleCurrentChange, handleSizeChange } = usePagination()
 const addDialogDrawer = ref<boolean>(false)
 
@@ -75,13 +109,16 @@ import type { Column } from "@@/components/DataTable/types"
 const tableColumns: Column[] = [
   { prop: "name", label: "名称", align: "center" },
   { prop: "identifier", label: "唯一标识", align: "center" },
-  { prop: "secret", label: "密钥", align: "center", width: 400 }
+  { prop: "tags", label: "标签", align: "center", slot: "tags", minWidth: 160 },
+  { prop: "version", label: "版本", align: "center", slot: "version", width: 80 },
+  { prop: "secret", label: "密钥", align: "center", width: 320 }
 ]
 
 // 操作按钮配置
 const operateBtnItems = [
   { name: "修改", code: "edit", type: "primary", icon: markRaw(Edit) },
   { name: "执行单元", code: "runner", type: "success", icon: markRaw(Setting) },
+  { name: "试运行", code: "dry_run", type: "warning", icon: markRaw(VideoPlay) },
   { name: "删除", code: "delete", type: "danger", icon: markRaw(Delete) }
 ]
 
@@ -96,6 +133,8 @@ const handleOperateEvent = (row: codebook, action: string) => {
     handleDelete(row)
   } else if (action === "runner") {
     handleOpenRunnerDrawer(row)
+  } else if (action === "dry_run") {
+    dryRunRef.value?.open(row)
   }
 }
 
@@ -111,6 +150,12 @@ const codebookSteps = computed(() => [
     description: "填写脚本基本信息",
     icon: markRaw(Document),
     component: markRaw(InfoPage)
+  },
+  {
+    title: "参数与说明",
+    description: "声明入参、出参与分类标签",
+    icon: markRaw(List),
+    component: markRaw(ParamsPage)
   },
   {
     title: "代码编写",
@@ -147,7 +192,11 @@ function createDefaultFormData(): createOrUpdateCodebookReq {
     code: "",
     language: "shell",
     owner: "",
-    identifier: ""
+    identifier: "",
+    description: "",
+    tags: [],
+    inputs: [],
+    outputs: []
   }
 }
 
@@ -160,7 +209,11 @@ function createDefaultCodebook(): codebook {
     code: "",
     language: "",
     identifier: "",
-    secret: ""
+    secret: "",
+    description: "",
+    tags: [],
+    inputs: [],
+    outputs: []
   }
 }
 
@@ -263,6 +316,23 @@ const saveCodebook = async () => {
   }
 }
 
+// 列表筛选条件
+const filters = reactive({ keyword: "", tag: "" })
+const dryRunRef = ref<InstanceType<typeof DryRunDialog>>()
+
+const handleSearch = () => {
+  if (paginationData.currentPage !== 1) {
+    paginationData.currentPage = 1 // 页码变化会触发 watch 重新查询
+    return
+  }
+  listCodebooksData()
+}
+
+const filterByTag = (tag: string) => {
+  filters.tag = tag
+  handleSearch()
+}
+
 /** 查询模版列表 */
 const codebooksData = ref<codebook[]>([])
 
@@ -270,7 +340,9 @@ const codebooksData = ref<codebook[]>([])
 function buildQueryParams() {
   return {
     offset: (paginationData.currentPage - 1) * paginationData.pageSize,
-    limit: paginationData.pageSize
+    limit: paginationData.pageSize,
+    keyword: filters.keyword.trim() || undefined,
+    tag: filters.tag.trim() || undefined
   }
 }
 
@@ -365,6 +437,29 @@ const handleOpenRunnerDrawer = (row: codebook) => {
 </style>
 
 <style lang="scss" scoped>
+.filter-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.filter-keyword {
+  width: 260px;
+}
+
+.filter-tag {
+  width: 180px;
+}
+
+.tag-item {
+  margin: 2px;
+  cursor: pointer;
+}
+
+.muted {
+  color: #94a3b8;
+}
+
 /* 代码编辑器模式选择器 */
 .editor-mode-selector {
   padding: 16px 24px;
